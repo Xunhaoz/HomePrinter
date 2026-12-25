@@ -67,12 +67,16 @@ export type PrinterStatus = {
   state_reasons: string[]
   message: string | null
   media_ready: string | string[] | null
+  media_type_ready?: string | null
+  media_source_ready?: string | null
   ink: Ink[]
 }
 
 export type Capabilities = {
   media: string[]
   media_default: string | null
+  media_types?: string[]
+  media_sources?: string[]
   color_modes: string[]
   qualities: string[]
   scaling: string[]
@@ -87,6 +91,8 @@ export type Sides = "one-sided" | "two-sided-long-edge" | "two-sided-short-edge"
 export type PrintOptions = {
   copies: number
   media?: string | null
+  media_type?: string | null
+  media_source?: string | null
   color_mode?: ColorMode | null
   quality?: Quality | null
   scaling: Scaling
@@ -107,6 +113,11 @@ export type Job = {
   pages: number[] | null
   copies: number
   sides: Sides
+  media?: string | null
+  media_type?: string | null
+  media_source?: string | null
+  quality?: Quality | null
+  color_mode?: ColorMode | null
   pages_done: number
   pages_total: number
   printer_job_id: number | null

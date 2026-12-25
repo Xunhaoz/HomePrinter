@@ -90,6 +90,14 @@ def print_form(
         str | None,
         Form(description="e.g. iso_a4_210x297mm, na_index-4x6_4x6in", examples=["iso_a4_210x297mm"]),
     ] = None,
+    media_type: Annotated[
+        str | None,
+        Form(description="e.g. stationery, photographic-glossy, photographic-matte", examples=[""]),
+    ] = None,
+    media_source: Annotated[
+        str | None,
+        Form(description="e.g. auto, main, rear", examples=[""]),
+    ] = None,
     color_mode: Annotated[Literal["auto", "color", "monochrome"] | None, Form()] = None,
     quality: Annotated[Literal["normal", "high"] | None, Form()] = None,
     scaling: Annotated[Literal["auto", "auto-fit", "fit", "fill", "none"], Form()] = "fit",
@@ -101,8 +109,19 @@ def print_form(
     dry_run: Annotated[bool, Form(description="Validate with the printer without printing")] = False,
     test_page: Annotated[bool, Form(description="Print a freshly generated test page instead of a file")] = False,
 ) -> dict[str, Any]:
-    return {"copies": copies, "media": media or None, "color_mode": color_mode, "quality": quality,
-            "scaling": scaling, "sides": sides, "pages": pages or None, "dry_run": dry_run, "test_page": test_page}
+    return {
+        "copies": copies,
+        "media": media or None,
+        "media_type": (media_type or "").strip() or None,
+        "media_source": (media_source or "").strip() or None,
+        "color_mode": color_mode,
+        "quality": quality,
+        "scaling": scaling,
+        "sides": sides,
+        "pages": pages or None,
+        "dry_run": dry_run,
+        "test_page": test_page,
+    }
 
 
 PrintForm = Annotated[dict[str, Any], Depends(print_form)]

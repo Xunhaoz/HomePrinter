@@ -103,6 +103,8 @@ ID 都是隨機的 hex 字串，無法猜測。列印工作 ID 為 12 碼，排�
   "state_reasons": ["none"],
   "message": null,
   "media_ready": "iso_a4_210x297mm",
+  "media_type_ready": "stationery",
+  "media_source_ready": "main",
   "ink": [
     { "name": "Black ink", "level": 80, "color": "#000000" },
     { "name": "Cyan ink", "level": 64, "color": "#00FFFF" }
@@ -114,6 +116,8 @@ ID 都是隨機的 hex 字串，無法猜測。列印工作 ID 為 12 碼，排�
 |---|---|
 | `state` | `idle`、`processing`、`stopped`、`unknown` |
 | `state_reasons` | IPP 的 printer-state-reasons，例如 `media-empty-error`、`marker-supply-low-warning` |
+| `media_type_ready` | 紙匣目前設定的紙張材質（來自 `media-col-ready`），例如 `stationery`、`photographic-glossy`，未知時為 `null` |
+| `media_source_ready` | 紙匣來源（來自 `media-col-ready`），例如 `main`、`rear`，未知時為 `null` |
 | `ink[].level` | 0–100；IPP 規範中 `-1`、`-2`、`-3` 代表未知 |
 
 錯誤：`502` 表示連不到印表機。
@@ -124,6 +128,8 @@ ID 都是隨機的 hex 字串，無法猜測。列印工作 ID 為 12 碼，排�
 {
   "media": ["iso_a4_210x297mm", "na_index-4x6_4x6in", "na_letter_8.5x11in", "..."],
   "media_default": "iso_a4_210x297mm",
+  "media_types": ["stationery", "photographic-glossy", "photographic-matte", "photographic-semi-gloss", "..."],
+  "media_sources": ["auto", "main", "rear"],
   "color_modes": ["auto", "color", "monochrome"],
   "qualities": ["normal", "high"],
   "scaling": ["auto", "auto-fit", "fill", "fit", "none"],
@@ -145,8 +151,10 @@ ID 都是隨機的 hex 字串，無法猜測。列印工作 ID 為 12 碼，排�
 | `test_page` | bool | `false` | 不上傳檔案，改為列印當下即時產生的[測試頁](#測試頁)。和 `file` 只能擇一，兩個都帶或都沒帶都會回 `400` |
 | `copies` | int 1–99 | `1` | 份數 |
 | `media` | string | 印表機預設 | 紙張，例如 `iso_a4_210x297mm`、`na_index-4x6_4x6in` |
-| `color_mode` | `auto` \| `color` \| `monochrome` | 印表機預設 | 黑白的 PDF 會以灰階送出 |
-| `quality` | `normal` \| `high` | 印表機預設 | |
+| `media_type` | string | 印表機預設 | 紙張材質（以 IPP `media-col` 送出），例如 `stationery`、`photographic-glossy`、`photographic-matte` |
+| `media_source` | string | `auto`（印表機預設） | 進紙來源，例如 `auto`、`main`、`rear`；指定非 `auto` 時以 `media-col` 送出 |
+| `color_mode` | `auto` \| `color` \| `monochrome` | 圖片為 `color`；PDF 為印表機預設 | 黑白的 PDF 會以灰階送出 |
+| `quality` | `normal` \| `high` | 圖片為 `high`；PDF 為印表機預設 | |
 | `scaling` | `fit` \| `fill` \| `none` \| `auto` \| `auto-fit` | `fit` | `fit` 縮放到邊界內；`fill` 裁切填滿；`none` 原尺寸 |
 | `sides` | `one-sided` \| `two-sided-long-edge` \| `two-sided-short-edge` | `one-sided` | **僅 PDF**。直式文件翻頁用 long-edge，上下翻用 short-edge |
 | `pages` | string | 全部 | **僅 PDF**，例如 `1-3,5` |
@@ -179,6 +187,11 @@ ID 都是隨機的 hex 字串，無法猜測。列印工作 ID 為 12 碼，排�
   "dry_run": false,
   "pages": [1, 2, 3],
   "copies": 2,
+  "media": "iso_a4_210x297mm",
+  "media_type": "stationery",
+  "media_source": null,
+  "quality": "normal",
+  "color_mode": "auto",
   "sides": "two-sided-long-edge",
   "pages_done": 2,
   "pages_total": 6,
@@ -243,8 +256,9 @@ ID 都是隨機的 hex 字串，無法猜測。列印工作 ID 為 12 碼，排�
   "enabled": true,
   "next_run_at": "2026-10-26T09:00:00+08:00",
   "filename": "testpage.pdf",
-  "options": { "copies": 1, "media": null, "color_mode": null, "quality": null,
-               "scaling": "fit", "sides": "one-sided", "pages": null, "dry_run": false },
+  "options": { "copies": 1, "media": null, "media_type": null, "media_source": null,
+               "color_mode": null, "quality": null, "scaling": "fit", "sides": "one-sided",
+               "pages": null, "dry_run": false },
   "last_run_at": "2026-10-19T09:00:00+08:00",
   "last_status": "submitted",
   "last_error": null,
@@ -397,7 +411,7 @@ JSON body，兩個欄位都可省略：
 | `SCANNER_PORT` / `SCANNER_PATH` | `443` / `/eSCL` | eSCL |
 | `HOST` / `PORT` | `0.0.0.0` / `8000` | 後端監聽位址 |
 | `PDF_DPI` | `300` | PDF 點陣化解析度（`300` 或 `600`） |
-| `JPEG_QUALITY` | `92` | |
+| `JPEG_QUALITY` | `95` | |
 | `MAX_UPLOAD_MB` | `100` | |
 | `DATA_DIR` | `data`（Docker 中為 `/data`） | SQLite 和檔案的存放位置 |
 | `DEFAULT_TIMEZONE` | `Asia/Taipei` | |

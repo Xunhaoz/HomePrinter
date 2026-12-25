@@ -4,7 +4,7 @@ FastAPI service that prints PDFs and photos on the EPSON L6490 over IPP (pyipp),
 with its built-in scanner over eSCL (AirScan), without CUPS or SANE.
 
 The printer accepts JPEG, PWG raster and URF, but not PDF, so:
-- photos (JPEG, PNG, HEIC, ...) are converted to JPEG, with EXIF rotation applied, and printed one-sided;
+- photos (JPEG, PNG, HEIC, ...) are color-managed to sRGB and encoded as baseline 4:4:4 JPEG (passing through already-valid baseline sRGB JPEGs untouched), with EXIF rotation applied, and printed one-sided;
 - PDFs are rendered with PyMuPDF and encoded by [pwg.py](src/homeprinter/pwg.py) into one
   multi-page PWG raster job (PWG 5102.4). Pages are fitted to the paper, landscape pages are
   turned, and back sides are pre-rotated as the printer's `pwg-raster-document-sheet-back`
@@ -24,7 +24,7 @@ uv run pytest                 # encoder, layout, schedule and storage tests
 | `HOST` / `PORT` | `0.0.0.0` / `8000` | where the API listens |
 | `SCANNER_PORT` / `SCANNER_PATH` | `443` / `/eSCL` | eSCL endpoint, HTTPS |
 | `PDF_DPI` | `300` | PDF raster resolution (the printer takes 300 or 600) |
-| `JPEG_QUALITY` | `92` | |
+| `JPEG_QUALITY` | `95` | |
 | `MAX_UPLOAD_MB` | `100` | |
 | `DATA_DIR` | `data` (`/data` in Docker) | SQLite database and stored files |
 | `DEFAULT_TIMEZONE` | `Asia/Taipei` | for schedules that don't name one, and scan file names |
@@ -58,7 +58,7 @@ The full specification, with response shapes and error codes, is in [docs/api.md
 | | |
 |---|---|
 | `GET /printer` | state and ink levels |
-| `GET /printer/capabilities` | media, color modes, qualities, scaling, duplex modes |
+| `GET /printer/capabilities` | media, media types, media sources, color modes, qualities, scaling, duplex modes |
 | `POST /print` | multipart upload, returns a job (202) |
 | `GET /test-page` | preview the maintenance test page as it would print now |
 | `GET /jobs`, `GET /jobs/{id}` | job status and `pages_done` / `pages_total` |
@@ -82,15 +82,17 @@ The full specification, with response shapes and error codes, is in [docs/api.md
 | `test_page` | `true` prints a test page generated on the spot instead: the time, printer info and ink levels, plus solid bands, fine lines and gradients in every ink to keep the print head from clogging |
 | `copies` | 1-99 |
 | `media` | e.g. `iso_a4_210x297mm`, `na_index-4x6_4x6in` (default: the printer's) |
-| `color_mode` | `auto`, `color`, `monochrome` (monochrome PDFs are sent as grayscale) |
-| `quality` | `normal`, `high` |
+| `media_type` | e.g. `stationery`, `photographic-glossy`, `photographic-matte` (default: the printer's) |
+| `media_source` | e.g. `auto`, `main`, `rear` (default: `auto`) |
+| `color_mode` | `auto`, `color`, `monochrome` (defaults to `color` for photos; monochrome PDFs are sent as grayscale) |
+| `quality` | `normal`, `high` (defaults to `high` for photos) |
 | `scaling` | `fit` (default, inside the margins), `fill`, `none`; `auto`/`auto-fit` act as `fit` for PDFs |
 | `sides` | PDF only: `one-sided`, `two-sided-long-edge`, `two-sided-short-edge` |
 | `pages` | PDF only: `1-3,5` |
 | `dry_run` | `true` renders and validates with the printer, prints nothing |
 
 ```bash
-curl -F file=@photo.heic -F media=na_index-4x6_4x6in -F scaling=fill -F quality=high localhost:8000/print
+curl -F file=@photo.heic -F media=na_index-4x6_4x6in -F media_type=photographic-glossy -F scaling=fill -F quality=high localhost:8000/print
 curl -F file=@doc.pdf -F sides=two-sided-long-edge -F color_mode=monochrome localhost:8000/print
 ```
 

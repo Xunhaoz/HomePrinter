@@ -60,6 +60,11 @@ class Job:
             "dry_run": self.dry_run,
             "pages": [p + 1 for p in self.pages] if self.kind == "pdf" else None,
             "copies": self.options.copies,
+            "media": self.options.media,
+            "media_type": self.options.media_type,
+            "media_source": self.options.media_source,
+            "quality": self.options.quality,
+            "color_mode": self.options.color_mode,
             "sides": self.options.sides or "one-sided",
             "pages_done": self.pages_done,
             "pages_total": self.pages_total,
@@ -81,9 +86,16 @@ async def build_job(data: bytes, filename: str, form: dict[str, Any], jpeg_quali
     callers can reject it before queueing (or before saving a schedule).
     """
     sides = form.get("sides") or "one-sided"
+    media_type = (form.get("media_type") or "").strip() or None
+    media_source = (form.get("media_source") or "").strip() or None
     options = PrintOptions(
-        copies=form.get("copies", 1), media=form.get("media"), color_mode=form.get("color_mode"),
-        quality=form.get("quality"), scaling=form.get("scaling") or "fit",
+        copies=form.get("copies", 1),
+        media=form.get("media") or None,
+        media_type=media_type,
+        media_source=media_source,
+        color_mode=form.get("color_mode") or None,
+        quality=form.get("quality") or None,
+        scaling=form.get("scaling") or "fit",
         sides=None if sides == "one-sided" else sides,
     )
     pages, dry_run = form.get("pages"), bool(form.get("dry_run"))
@@ -98,8 +110,15 @@ async def build_job(data: bytes, filename: str, form: dict[str, Any], jpeg_quali
         raise convert.UnsupportedFile("'pages' only applies to PDFs")
     if options.sides:
         raise convert.UnsupportedFile("two-sided printing needs a PDF; the printer prints photos one-sided")
+    if options.media and options.uses_media_col():
+        convert.media_size_mm(options.media)  # reject unknown sizes before encoding media-col
+    image_options = replace(
+        options,
+        quality=options.quality or "high",
+        color_mode=options.color_mode or "color",
+    )
     jpeg = await asyncio.to_thread(convert.image_to_jpeg, data, jpeg_quality)
-    return Job(filename=filename, kind="image", data=jpeg, options=options, pages=[0], dry_run=dry_run)
+    return Job(filename=filename, kind="image", data=jpeg, options=image_options, pages=[0], dry_run=dry_run)
 
 
 class JobManager:

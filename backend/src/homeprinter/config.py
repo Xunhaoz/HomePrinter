@@ -16,7 +16,7 @@ class Settings:
     scanner_port: int = int(os.environ.get("SCANNER_PORT", "443"))
     scanner_path: str = os.environ.get("SCANNER_PATH", "/eSCL")
     pdf_dpi: int = int(os.environ.get("PDF_DPI", "300"))
-    jpeg_quality: int = int(os.environ.get("JPEG_QUALITY", "92"))
+    jpeg_quality: int = int(os.environ.get("JPEG_QUALITY", "95"))
     max_upload_mb: int = int(os.environ.get("MAX_UPLOAD_MB", "100"))
     # SQLite database and stored files (schedule documents, scans).
     data_dir: Path = Path(os.environ.get("DATA_DIR", "data"))

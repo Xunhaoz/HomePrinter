@@ -42,6 +42,41 @@ export function isPhotoMedia(media: string | null | undefined): boolean {
   return !!media && /4x6|5x7|8x10|photo|3\.5x5|hagaki|3x5/.test(media)
 }
 
+const MEDIA_TYPE_NAMES: Record<string, string> = {
+  "stationery": "普通紙",
+  "photographic-glossy": "光面相片紙",
+  "photographic-matte": "霧面相片紙",
+  "photographic-semi-gloss": "半光面相片紙",
+  "photographic-high-gloss": "超光面相片紙",
+  "photographic": "相片紙",
+  "stationery-coated": "噴墨專用紙",
+  "stationery-heavyweight": "厚磅紙",
+  "stationery-letterhead": "信頭紙",
+  "envelope": "信封",
+}
+
+export const COMMON_MEDIA_TYPES = [
+  "stationery",
+  "photographic-glossy",
+  "photographic-matte",
+  "photographic-semi-gloss",
+  "stationery-coated",
+]
+
+export function mediaTypeName(type: string): string {
+  return MEDIA_TYPE_NAMES[type] ?? type
+}
+
+const MEDIA_SOURCE_NAMES: Record<string, string> = {
+  "auto": "自動",
+  "main": "前方紙匣",
+  "rear": "後方進紙槽",
+}
+
+export function mediaSourceName(source: string): string {
+  return MEDIA_SOURCE_NAMES[source] ?? source
+}
+
 export const JOB_STATUS: Record<JobStatus, string> = {
   queued: "排隊中",
   rendering: "處理檔案中",
@@ -165,6 +200,8 @@ const ERRORS: [RegExp, string][] = [
   [/'pages' only applies/, "只有 PDF 可以指定頁碼"],
   [/not a readable/, "無法讀取這個檔案，請選 PDF 或照片"],
   [/password-protected/, "不支援有密碼保護的 PDF"],
+  [/image is too large/, "圖片解析度或檔案過大，無法處理"],
+  [/printer does not support/, "印表機不支援這個列印設定組合"],
   [/bad page range|outside 1-/, "頁碼範圍不正確"],
   [/run_at is in the past|already ran or its time has passed/, "這個時間已經過了"],
   [/invalid cron/, "重複規則格式不正確"],

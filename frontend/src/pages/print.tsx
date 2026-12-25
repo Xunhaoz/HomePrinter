@@ -8,7 +8,10 @@ import {
   api, type Capabilities, type ColorMode, type Job, type PrintOptions, type Quality, type Scaling,
   type ScheduleInput, type Sides,
 } from "@/lib/api"
-import { COMMON_MEDIA, WEEKDAYS, errorMessage, formatBytes, isActive, isPhotoMedia, mediaName } from "@/lib/format"
+import {
+  COMMON_MEDIA, COMMON_MEDIA_TYPES, WEEKDAYS, errorMessage, formatBytes, isActive, isPhotoMedia, mediaName,
+  mediaSourceName, mediaTypeName,
+} from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { usePoll } from "@/hooks/use-poll"
 import { navigate, type Route } from "@/hooks/use-route"
@@ -27,6 +30,8 @@ type Repeat = "daily" | "weekly" | "monthly" | "custom"
 
 const A4 = "iso_a4_210x297mm"
 const PHOTO_4X6 = "na_index-4x6_4x6in"
+const PLAIN_PAPER = "stationery"
+const GLOSSY_PHOTO = "photographic-glossy"
 const PREFS_KEY = "homeprinter:print-prefs"
 
 function kindOf(file: File): Kind {
@@ -74,6 +79,7 @@ export function PrintPage({ route }: { route: Route }) {
     const m = printer.data?.media_ready
     return Array.isArray(m) ? m[0] : m ?? undefined
   })()
+  const mediaTypeReady = printer.data?.media_type_ready || undefined
 
   const [file, setFile] = useState<File | null>(null)
   // Instead of a file: a test page the backend generates when it prints (printer info, time, every ink).
@@ -82,10 +88,15 @@ export function PrintPage({ route }: { route: Route }) {
   const kind: Kind | null = testPage ? "pdf" : file ? kindOf(file) : null
 
   const [copies, setCopies] = useState(1)
-  const [media, setMedia] = useState(A4)
-  const [mediaTouched, setMediaTouched] = useState(false)
-  const [scaling, setScaling] = useState<Scaling>("fit")
-  const [scalingTouched, setScalingTouched] = useState(false)
+  // Default paper size & surface follow what's in the tray (CUJ §5.1) until the user picks one.
+  const [mediaChoice, setMediaChoice] = useState<string | null>(null)
+  const media = mediaChoice ?? mediaReady ?? A4
+  const [mediaTypeChoice, setMediaTypeChoice] = useState<string | null>(null)
+  const mediaType = mediaTypeChoice ?? mediaTypeReady ?? PLAIN_PAPER
+  const [mediaSource, setMediaSource] = useState("auto")
+  // Photos: fill on photo paper, fit on A4; PDFs: fit. Unless the user chose.
+  const [scalingChoice, setScalingChoice] = useState<Scaling | null>(null)
+  const scaling: Scaling = scalingChoice ?? (kind === "image" && isPhotoMedia(media) ? "fill" : "fit")
   const [color, setColor] = useState<ColorMode>(prefs.color ?? "auto")
   const [quality, setQuality] = useState<Quality>("normal")
   const [sides, setSides] = useState<Sides>(prefs.sides ?? "one-sided")
@@ -110,21 +121,6 @@ export function PrintPage({ route }: { route: Route }) {
     api.capabilities().then(setCaps).catch(() => undefined)
   }, [])
 
-  // Default paper follows what's in the tray (CUJ §5.1) until the user picks one.
-  useEffect(() => {
-    if (!mediaTouched && mediaReady) setMedia(mediaReady)
-  }, [mediaReady, mediaTouched])
-
-  // Photos: fill on photo paper, fit on A4; PDFs: fit. Unless the user chose.
-  useEffect(() => {
-    if (!scalingTouched) setScaling(kind === "image" && isPhotoMedia(media) ? "fill" : "fit")
-  }, [kind, media, scalingTouched])
-
-  // Photos default to high quality, documents to normal (faster, less ink).
-  useEffect(() => {
-    if (kind) setQuality(kind === "image" ? "high" : "normal")
-  }, [kind])
-
   useEffect(() => {
     if (!file || kindOf(file) !== "image") return setPreview(undefined)
     const url = URL.createObjectURL(file)
@@ -144,20 +140,43 @@ export function PrintPage({ route }: { route: Route }) {
   }, [route.params])
 
   const mediaOptions = useMemo(() => {
-    const all = caps?.media ?? COMMON_MEDIA
+    const all = caps?.media?.length ? caps.media : COMMON_MEDIA
     const common = COMMON_MEDIA.filter((m) => all.includes(m))
     const rest = all.filter((m) => !common.includes(m) && !m.startsWith("custom_"))
     if (!all.includes(media)) common.unshift(media)
     return { common, rest }
   }, [caps, media])
 
+  const mediaTypeOptions = useMemo(() => {
+    const all = caps?.media_types?.length ? caps.media_types : COMMON_MEDIA_TYPES
+    const common = COMMON_MEDIA_TYPES.filter((t) => all.includes(t))
+    const rest = all.filter((t) => !common.includes(t))
+    if (!all.includes(mediaType)) common.unshift(mediaType)
+    return { common, rest }
+  }, [caps, mediaType])
+
+  const preferredGlossy = useMemo(() => {
+    const types = caps?.media_types
+    if (!types?.length || types.includes(GLOSSY_PHOTO)) return GLOSSY_PHOTO
+    return types.find((t) => t.startsWith("photographic")) ?? GLOSSY_PHOTO
+  }, [caps])
+
+  const concreteSources = useMemo(
+    () => Array.from(new Set((caps?.media_sources ?? []).filter((s) => s !== "auto"))),
+    [caps],
+  )
+
   function pickFile(next: File | undefined) {
     if (!next) return
+    const nextKind = kindOf(next)
     setFile(next)
     setTestPage(false)
     setError("")
     setJobId(undefined)
-    if (kindOf(next) === "image") setPages("")
+    setScalingChoice(null)
+    setQuality(nextKind === "image" ? "high" : "normal")
+    setColor(nextKind === "image" ? "color" : (loadPrefs().color ?? "auto"))
+    if (nextKind === "image") setPages("")
   }
 
   // The test page is one colourful page: print it in colour so every ink is used.
@@ -165,6 +184,8 @@ export function PrintPage({ route }: { route: Route }) {
     setTestPage(true)
     setFile(null)
     setColor("color")
+    setQuality("normal")
+    setScalingChoice(null)
     setSides("one-sided")
     setPages("")
     setError("")
@@ -172,9 +193,9 @@ export function PrintPage({ route }: { route: Route }) {
   }
 
   function usePhotoPaper() {
-    setMedia(PHOTO_4X6)
-    setMediaTouched(true)
-    setScaling("fill")
+    setMediaChoice(PHOTO_4X6)
+    setMediaTypeChoice(preferredGlossy)
+    setScalingChoice("fill")
     setQuality("high")
     setColor("color")
   }
@@ -187,6 +208,8 @@ export function PrintPage({ route }: { route: Route }) {
     const options: PrintOptions = {
       copies,
       media,
+      media_type: mediaType || null,
+      media_source: mediaSource === "auto" ? null : mediaSource,
       color_mode: color,
       quality,
       scaling,
@@ -195,7 +218,7 @@ export function PrintPage({ route }: { route: Route }) {
       dry_run: dryRun,
       test_page: testPage,
     }
-    if (!testPage) savePrefs({ sides, color })
+    if (kind === "pdf" && !testPage) savePrefs({ sides, color })
     try {
       if (mode === "now") {
         const job = await api.print(testPage ? null : file, options)
@@ -266,7 +289,12 @@ export function PrintPage({ route }: { route: Route }) {
             <Card className="overflow-hidden py-0">
               {preview && (
                 <div className="flex max-h-72 items-center justify-center bg-muted">
-                  <img src={preview} alt="" className="max-h-72 w-full object-contain" />
+                  <img
+                    src={preview}
+                    alt=""
+                    className="max-h-72 w-full object-contain"
+                    onError={() => setPreview(undefined)}
+                  />
                 </div>
               )}
               <CardContent className="flex items-center gap-3 py-3.5">
@@ -327,10 +355,7 @@ export function PrintPage({ route }: { route: Route }) {
                 <NativeSelect
                   id="media"
                   value={media}
-                  onChange={(e) => {
-                    setMedia(e.target.value)
-                    setMediaTouched(true)
-                  }}
+                  onChange={(e) => setMediaChoice(e.target.value)}
                   className="w-full [&_select]:h-11 [&_select]:text-base"
                 >
                   {mediaOptions.common.map((m) => (
@@ -341,16 +366,41 @@ export function PrintPage({ route }: { route: Route }) {
                   {mediaOptions.rest.length > 0 && (
                     <NativeSelectOptGroup label="其他尺寸">
                       {mediaOptions.rest.map((m) => (
-                        <NativeSelectOption key={m} value={m}>{mediaName(m)}</NativeSelectOption>
+                        <NativeSelectOption key={m} value={m}>
+                          {mediaName(m)}{m === mediaReady ? "（紙匣中）" : ""}
+                        </NativeSelectOption>
                       ))}
                     </NativeSelectOptGroup>
                   )}
                 </NativeSelect>
               </Field>
-              {kind === "image" && media !== PHOTO_4X6 && (
+              <Field label="紙張材質" htmlFor="media-type">
+                <NativeSelect
+                  id="media-type"
+                  value={mediaType}
+                  onChange={(e) => setMediaTypeChoice(e.target.value)}
+                  className="w-full [&_select]:h-11 [&_select]:text-base"
+                >
+                  {mediaTypeOptions.common.map((t) => (
+                    <NativeSelectOption key={t} value={t}>
+                      {mediaTypeName(t)}{t === mediaTypeReady ? "（紙匣中）" : ""}
+                    </NativeSelectOption>
+                  ))}
+                  {mediaTypeOptions.rest.length > 0 && (
+                    <NativeSelectOptGroup label="其他材質">
+                      {mediaTypeOptions.rest.map((t) => (
+                        <NativeSelectOption key={t} value={t}>
+                          {mediaTypeName(t)}{t === mediaTypeReady ? "（紙匣中）" : ""}
+                        </NativeSelectOption>
+                      ))}
+                    </NativeSelectOptGroup>
+                  )}
+                </NativeSelect>
+              </Field>
+              {kind === "image" && (media !== PHOTO_4X6 || mediaType !== preferredGlossy) && (
                 <Button type="button" variant="secondary" className="-mt-2 h-9 rounded-full" onClick={usePhotoPaper}>
                   <SparklesIcon />
-                  4×6 相片紙（滿版）
+                  4×6 光面相片紙
                 </Button>
               )}
 
@@ -402,7 +452,7 @@ export function PrintPage({ route }: { route: Route }) {
                       value={pages}
                       onChange={(e) => setPages(e.target.value)}
                       placeholder="全部"
-                      inputMode="numeric"
+                      inputMode="text"
                       pattern="[0-9,\- ]*"
                       className="h-11 text-base md:text-base"
                     />
@@ -428,22 +478,38 @@ export function PrintPage({ route }: { route: Route }) {
                   </Field>
                   <Field
                     label="縮放"
-                    hint={scaling === "fill" ? "填滿整張紙，邊緣可能被裁掉" : scaling === "none" ? "照原始尺寸，可能被裁掉或很小" : "完整印出，不裁切"}
+                    hint={
+                      scaling === "fill"
+                        ? "填滿可列印區域，邊緣可能被裁掉（固定保留約 3 mm 白邊）"
+                        : scaling === "none"
+                          ? "照原始尺寸，可能被裁掉或很小"
+                          : "完整印出，不裁切"
+                    }
                   >
                     <Segmented
                       label="縮放"
                       value={scaling}
-                      onChange={(v) => {
-                        setScaling(v)
-                        setScalingTouched(true)
-                      }}
+                      onChange={setScalingChoice}
                       options={[
                         { value: "fit", label: "符合紙張" },
-                        { value: "fill", label: "滿版" },
+                        { value: "fill", label: "填滿（裁切）" },
                         { value: "none", label: "原尺寸" },
                       ]}
                     />
                   </Field>
+                  {concreteSources.length > 1 && (
+                    <Field label="進紙來源">
+                      <Segmented
+                        label="進紙來源"
+                        value={mediaSource}
+                        onChange={setMediaSource}
+                        options={[
+                          { value: "auto", label: mediaSourceName("auto") },
+                          ...concreteSources.map((s) => ({ value: s, label: mediaSourceName(s) })),
+                        ]}
+                      />
+                    </Field>
+                  )}
                   <label className="flex items-center justify-between gap-4">
                     <span>
                       <span className="block text-sm font-medium">試印檢查</span>
